@@ -1,0 +1,52 @@
+# Simulasi Multi-VM Lokal (Nginx Load Balancer + VM-1 + VM-2) tanpa biaya cloud
+# Jalankan: docker compose -f docker-compose.ha.yml up --build
+# Simulasi Failover: docker stop game-vm-1
+
+services:
+  lb:
+    image: nginx:1.27-alpine
+    container_name: game-lb-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infra/nginx-demo/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - vm-1
+      - vm-2
+    restart: unless-stopped
+
+  vm-1:
+    build:
+      context: .
+      target: production
+    container_name: game-vm-1
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - SERVER_INSTANCE=VM-1
+      - FORCE_CONNECTION_CLOSE=false
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - AZURE_STORAGE_CONNECTION_STRING=${AZURE_STORAGE_CONNECTION_STRING:-UseDevelopmentStorage=true;}
+      - AZURE_CONTAINER_NAME=${AZURE_CONTAINER_NAME:-avatars}
+      - JWT_SECRET=${JWT_SECRET}
+      - ENCRYPTION_SECRET=${ENCRYPTION_SECRET}
+    restart: unless-stopped
+
+  vm-2:
+    build:
+      context: .
+      target: production
+    container_name: game-vm-2
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - SERVER_INSTANCE=VM-2
+      - FORCE_CONNECTION_CLOSE=false
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - AZURE_STORAGE_CONNECTION_STRING=${AZURE_STORAGE_CONNECTION_STRING:-UseDevelopmentStorage=true;}
+      - AZURE_CONTAINER_NAME=${AZURE_CONTAINER_NAME:-avatars}
+      - JWT_SECRET=${JWT_SECRET}
+      - ENCRYPTION_SECRET=${ENCRYPTION_SECRET}
+    restart: unless-stopped

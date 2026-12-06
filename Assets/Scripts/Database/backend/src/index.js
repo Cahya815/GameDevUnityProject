@@ -1,11 +1,11 @@
 const express = require('express');
 const cors = require('cors');
+const os = require('os');
 const path = require('path');
 const config = require('./config');
-const { logMissionResult, getMissionLogs, getLeaderboardTop } = require('./db/supabase');
 const authRouter = require('./routes/auth');
 const profileRouter = require('./routes/profile');
-const { authenticateToken } = require('./middleware/auth');
+const gameRouter = require('./routes/game');
 const azureBlob = require('./storage/azureBlob');
 
 // Validate config at startup
@@ -14,8 +14,19 @@ config.validate();
 const app = express();
 
 // Middleware
-app.use(cors()); // Enable CORS for all routes
+app.use(cors({
+  exposedHeaders: ['X-Handled-By']
+})); // Enable CORS for all routes and expose backend VM header
 app.use(express.json());
+
+// Expose VM / container identity on every response for Azure Load Balancer visibility
+app.use((req, res, next) => {
+  res.setHeader('X-Handled-By', config.SERVER_INSTANCE);
+  if (config.FORCE_CONNECTION_CLOSE) {
+    res.setHeader('Connection', 'close');
+  }
+  next();
+});
 
 // Serve static frontend files (Web Dashboard)
 app.use(express.static(path.join(__dirname, 'public')));
@@ -25,91 +36,10 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Mount authentication & profile routes
+// Mount modular feature routes
 app.use('/auth', authRouter);
 app.use('/v1/profile', profileRouter);
-
-/**
- * POST /v1/saves
- * Save mission result (game_logs table)
- * PROTECTED: Requires JWT token in Authorization header
- */
-app.post('/v1/saves', authenticateToken, async (req, res) => {
-  try {
-    const { playerName, firesExtinguished, duration } = req.body;
-
-    if (!playerName || firesExtinguished === undefined || duration === undefined) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing playerName, firesExtinguished, or duration',
-        data: null
-      });
-    }
-
-    const result = await logMissionResult(playerName, firesExtinguished, duration);
-
-    return res.status(200).json({
-      success: true,
-      data: result,
-      error: null
-    });
-  } catch (err) {
-    console.error('[POST /v1/saves Error]', err.message);
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to save mission result',
-      data: null
-    });
-  }
-});
-
-/**
- * GET /v1/saves
- * Retrieve all mission logs
- */
-app.get('/v1/saves', async (req, res) => {
-  try {
-    const limit = Math.min(parseInt(req.query.limit || '100'), 100);
-    const result = await getMissionLogs(limit);
-
-    return res.status(200).json({
-      success: true,
-      data: result,
-      error: null
-    });
-  } catch (err) {
-    console.error('[GET /v1/saves Error]', err.message);
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve mission logs',
-      data: null
-    });
-  }
-});
-
-/**
- * GET /v1/leaderboard/top
- * Fetch top players by fires extinguished (global leaderboard)
- */
-app.get('/v1/leaderboard/top', async (req, res) => {
-  try {
-    const limit = Math.min(parseInt(req.query.limit || '10'), 100);
-    const result = await getLeaderboardTop(limit);
-
-    return res.status(200).json({
-      success: true,
-      data: result,
-      error: null
-    });
-  } catch (err) {
-    console.error('[GET /v1/leaderboard/top Error]', err.message);
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve leaderboard',
-      data: null
-    });
-  }
-});
+app.use('/v1', gameRouter);
 
 /**
  * Health check endpoint
@@ -117,6 +47,8 @@ app.get('/v1/leaderboard/top', async (req, res) => {
 app.get('/health', (req, res) => {
   return res.status(200).json({
     status: 'ok',
+    instance: config.SERVER_INSTANCE,
+    hostname: os.hostname(),
     storage: {
       provider: 'azure-blob',
       container: config.AZURE_CONTAINER_NAME || 'avatars'
@@ -148,16 +80,18 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
-const PORT = config.PORT;
-app.listen(PORT, async () => {
-  console.log(`🚀 Server running on port ${PORT} (${config.NODE_ENV})`);
-  // Try to initialize Azure storage container
-  try {
-    await azureBlob.ensureContainerExists();
-  } catch (e) {
-    // Non-blocking
-  }
-});
+// Start server only when run directly
+if (require.main === module) {
+  const PORT = config.PORT;
+  app.listen(PORT, async () => {
+    console.log(`🚀 Server [${config.SERVER_INSTANCE}] running on port ${PORT} (${config.NODE_ENV})`);
+    // Try to initialize Azure storage container
+    try {
+      await azureBlob.ensureContainerExists();
+    } catch (e) {
+      // Non-blocking
+    }
+  });
+}
 
 module.exports = app;

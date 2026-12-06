@@ -81,7 +81,13 @@
       </div>
 
       <!-- STATUS & PROFILE -->
-      <div class="flex items-center gap-3 text-xs font-mono">
+      <div class="flex items-center gap-2 sm:gap-3 text-xs font-mono flex-wrap justify-end">
+        <!-- ACTIVE VM / CONTAINER NODE BADGE -->
+        <div id="vmNodeBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-300" title="Instance backend pemroses request terakhir (X-Handled-By)">
+          <span id="vmNodeDot" class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <span id="vmNodeText">Node: -</span>
+        </div>
+
         <!-- SYSTEM BADGE -->
         <div id="systemBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -374,14 +380,210 @@
 
     </div>
 
+    <!-- ========================================================================= -->
+    <!-- LOAD BALANCER & FAILOVER LIVE MONITOR (VM 1 / VM 2 VISIBILITY)            -->
+    <!-- ========================================================================= -->
+    <section id="lbMonitorPanel" class="mt-8 riot-card rounded-2xl p-5 border border-slate-800 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>⚖️</span> Monitor Node Load Balancer (Live Trace)
+          </h3>
+          <p class="text-xs text-slate-400">
+            Menampilkan instance VM/container pemroses setiap request (<code>X-Handled-By</code>) untuk demo distribusi &amp; failover.
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" id="lbPingBtn" onclick="runLoadBalancerTest()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition">
+            ⚡ Uji Distribusi (6x Request)
+          </button>
+          <button type="button" onclick="resetLbMonitor()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            Reset Log
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+        <div class="md:col-span-5 space-y-2 text-xs font-mono">
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+            <span class="text-slate-400">Pemroses Terakhir:</span>
+            <span id="lbLastInstance" class="font-bold text-sky-300">-</span>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+            <span class="text-slate-400 block text-[11px]">Statistik Distribusi per Node:</span>
+            <div id="lbNodeStats" class="flex flex-wrap gap-2 text-[11px]">
+              <span class="text-slate-500">Belum ada request tercatat</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="md:col-span-7 p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] font-mono">
+          <div class="text-slate-400 mb-2 flex justify-between">
+            <span>Riwayat Request Terakhir (maks. 8)</span>
+            <span class="text-slate-500">Persist di sesi browser</span>
+          </div>
+          <div id="lbTraceList" class="space-y-1 max-h-36 overflow-y-auto text-slate-300">
+            <div class="text-slate-500">Menunggu request pertama...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- JAVASCRIPT LOGIC -->
   <script>
     // Global State
+    const API_BASE = window.PORTAL_API_BASE || '';
     let authToken = localStorage.getItem('riot_auth_token') || null;
     let currentUser = null;
     let selectedAvatarFile = null;
+    let lbNodeCounts = JSON.parse(sessionStorage.getItem('lb_node_counts') || '{}');
+    let lbTraceLogs = JSON.parse(sessionStorage.getItem('lb_trace_logs') || '[]');
+
+    function getNodeVisualStyle(instanceName) {
+      const upper = (instanceName || '').toUpperCase();
+      if (upper.includes('2')) {
+        return {
+          badge: 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300',
+          dot: 'w-2 h-2 rounded-full bg-amber-400',
+          pill: 'px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold',
+          textClass: 'font-bold text-amber-300'
+        };
+      }
+      if (upper.includes('1')) {
+        return {
+          badge: 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300',
+          dot: 'w-2 h-2 rounded-full bg-sky-400',
+          pill: 'px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 font-semibold',
+          textClass: 'font-bold text-sky-300'
+        };
+      }
+      return {
+        badge: 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300',
+        dot: 'w-2 h-2 rounded-full bg-emerald-400',
+        pill: 'px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold',
+        textClass: 'font-bold text-emerald-300'
+      };
+    }
+
+    function renderLbMonitor(lastInstance) {
+      const badge = document.getElementById('vmNodeBadge');
+      const dot = document.getElementById('vmNodeDot');
+      const badgeText = document.getElementById('vmNodeText');
+      const lastEl = document.getElementById('lbLastInstance');
+      const statsEl = document.getElementById('lbNodeStats');
+      const traceEl = document.getElementById('lbTraceList');
+
+      const activeName = lastInstance || (lbTraceLogs.length ? lbTraceLogs[0].instance : null);
+      if (activeName) {
+        const style = getNodeVisualStyle(activeName);
+        badge.className = style.badge;
+        dot.className = style.dot;
+        badgeText.textContent = 'Node: ' + activeName;
+        lastEl.className = style.textClass;
+        lastEl.textContent = activeName;
+      } else {
+        badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-400';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        badgeText.textContent = 'Node: -';
+        lastEl.className = 'font-bold text-slate-400';
+        lastEl.textContent = '-';
+      }
+
+      statsEl.replaceChildren();
+      const entries = Object.entries(lbNodeCounts);
+      if (entries.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'text-slate-500';
+        empty.textContent = 'Belum ada request tercatat';
+        statsEl.appendChild(empty);
+      } else {
+        entries.sort((a, b) => a[0].localeCompare(b[0])).forEach(([name, count]) => {
+          const style = getNodeVisualStyle(name);
+          const pill = document.createElement('span');
+          pill.className = style.pill;
+          pill.textContent = `${name}: ${count} req`;
+          statsEl.appendChild(pill);
+        });
+      }
+
+      traceEl.replaceChildren();
+      if (lbTraceLogs.length === 0) {
+        const emptyLog = document.createElement('div');
+        emptyLog.className = 'text-slate-500';
+        emptyLog.textContent = 'Menunggu request pertama...';
+        traceEl.appendChild(emptyLog);
+      } else {
+        lbTraceLogs.forEach((item) => {
+          const style = getNodeVisualStyle(item.instance);
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-950/60 border border-slate-800/70';
+
+          const left = document.createElement('span');
+          left.className = 'truncate text-slate-300';
+          left.textContent = `${item.time} · ${item.method} ${item.path} (${item.status})`;
+
+          const right = document.createElement('span');
+          right.className = style.textClass + ' shrink-0';
+          right.textContent = '→ ' + item.instance;
+
+          row.appendChild(left);
+          row.appendChild(right);
+          traceEl.appendChild(row);
+        });
+      }
+    }
+
+    function recordNodeHit(method, path, status, instanceName) {
+      if (!instanceName) return;
+      lbNodeCounts[instanceName] = (lbNodeCounts[instanceName] || 0) + 1;
+      const now = new Date().toLocaleTimeString('id-ID', { hour12: false });
+      lbTraceLogs.unshift({ time: now, method, path, status, instance: instanceName });
+      if (lbTraceLogs.length > 8) lbTraceLogs = lbTraceLogs.slice(0, 8);
+      sessionStorage.setItem('lb_node_counts', JSON.stringify(lbNodeCounts));
+      sessionStorage.setItem('lb_trace_logs', JSON.stringify(lbTraceLogs));
+      renderLbMonitor(instanceName);
+    }
+
+    async function trackedFetch(url, options = {}) {
+      const res = await fetch(API_BASE + url, options);
+      const handledBy = res.headers.get('X-Handled-By');
+      if (handledBy) {
+        const method = (options.method || 'GET').toUpperCase();
+        const cleanPath = url.split('?')[0];
+        recordNodeHit(method, cleanPath, res.status, handledBy);
+      }
+      return res;
+    }
+
+    async function runLoadBalancerTest() {
+      const btn = document.getElementById('lbPingBtn');
+      btn.disabled = true;
+      btn.textContent = 'Menguji (0/6)...';
+      try {
+        for (let i = 1; i <= 6; i++) {
+          btn.textContent = `Menguji (${i}/6)...`;
+          await trackedFetch(`/health?probe=${i}&t=${Date.now()}`, { cache: 'no-store' });
+          await new Promise((r) => setTimeout(r, 120));
+        }
+        showToast('Selesai mengirim 6 request uji ke Load Balancer!');
+      } catch (err) {
+        showToast('Uji Load Balancer gagal: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '⚡ Uji Distribusi (6x Request)';
+      }
+    }
+
+    function resetLbMonitor() {
+      lbNodeCounts = {};
+      lbTraceLogs = [];
+      sessionStorage.removeItem('lb_node_counts');
+      sessionStorage.removeItem('lb_trace_logs');
+      renderLbMonitor(null);
+      showToast('Log monitor node dibersihkan.');
+    }
 
     // Toast helper
     function showToast(message, isError = false) {
@@ -442,10 +644,13 @@
     // Health Check on Load
     async function checkHealth() {
       try {
-        const res = await fetch('/health');
+        const res = await trackedFetch('/health', { cache: 'no-store' });
         const data = await res.json();
         if (data.status === 'ok') {
           document.getElementById('systemStatusText').textContent = 'Azure Blob Ready';
+          if (!res.headers.get('X-Handled-By') && data.instance) {
+            recordNodeHit('GET', '/health', res.status, data.instance);
+          }
         }
       } catch (err) {
         document.getElementById('systemBadge').className = 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400';
@@ -461,7 +666,7 @@
       }
 
       try {
-        const res = await fetch('/v1/profile', {
+        const res = await trackedFetch('/v1/profile', {
           headers: { 'Authorization': `Bearer ${authToken}` }
         });
         const result = await res.json();
@@ -548,7 +753,7 @@
       btn.textContent = 'Memproses...';
 
       try {
-        const res = await fetch('/auth/login', {
+        const res = await trackedFetch('/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password })
@@ -583,7 +788,7 @@
       btn.textContent = 'Mendaftarkan...';
 
       try {
-        const res = await fetch('/auth/register', {
+        const res = await trackedFetch('/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, username, password })
@@ -630,7 +835,7 @@
       btn.textContent = 'Menyimpan...';
 
       try {
-        const res = await fetch('/v1/profile/nickname', {
+        const res = await trackedFetch('/v1/profile/nickname', {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -677,7 +882,7 @@
       btn.textContent = 'Memverifikasi & Menyimpan...';
 
       try {
-        const res = await fetch('/v1/profile/password', {
+        const res = await trackedFetch('/v1/profile/password', {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -752,7 +957,7 @@
         const formData = new FormData();
         formData.append('avatar', selectedAvatarFile);
 
-        const res = await fetch('/v1/profile/avatar', {
+        const res = await trackedFetch('/v1/profile/avatar', {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${authToken}`
@@ -791,6 +996,7 @@
 
     // Initialize Page
     window.addEventListener('DOMContentLoaded', () => {
+      renderLbMonitor(null);
       checkHealth();
       loadUserProfile();
     });

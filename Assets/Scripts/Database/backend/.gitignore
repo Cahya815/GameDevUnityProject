@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+
+# Local environment secrets & Terraform state
+.env
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+
+# Test coverage output
+coverage/

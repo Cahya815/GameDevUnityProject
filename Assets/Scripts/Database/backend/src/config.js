@@ -1,8 +1,11 @@
 require('dotenv').config();
+const os = require('os');
 
 module.exports = {
   PORT: process.env.PORT || 3000,
   NODE_ENV: process.env.NODE_ENV || 'development',
+  SERVER_INSTANCE: process.env.SERVER_INSTANCE || os.hostname(),
+  FORCE_CONNECTION_CLOSE: process.env.FORCE_CONNECTION_CLOSE === 'true',
 
   // Supabase
   SUPABASE_URL: process.env.SUPABASE_URL,

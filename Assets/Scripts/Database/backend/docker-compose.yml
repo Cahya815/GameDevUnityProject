@@ -1,5 +1,5 @@
 services:
-  # ─── API Service (Express Backend) ────────────────────────────────────────
+  # ─── API Service (Express Backend + Web Portal) ───────────────────────────
   api:
     build:
       context: .
@@ -7,27 +7,29 @@ services:
     container_name: game-api
     restart: unless-stopped
     ports:
-      - "8080:8080"
-      - "3000:8080"
+      - "3000:3000"
     environment:
       - NODE_ENV=development
-      - PORT=8080
+      - PORT=3000
+      - SERVER_INSTANCE=${SERVER_INSTANCE:-Local-Docker}
+      - FORCE_CONNECTION_CLOSE=${FORCE_CONNECTION_CLOSE:-false}
       # Supabase credentials (loaded from .env)
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      # Azure Blob Storage (loaded from .env)
+      - AZURE_STORAGE_CONNECTION_STRING=${AZURE_STORAGE_CONNECTION_STRING:-UseDevelopmentStorage=true;}
+      - AZURE_CONTAINER_NAME=${AZURE_CONTAINER_NAME:-avatars}
+      # Auth & Encryption secrets
       - JWT_SECRET=${JWT_SECRET}
       - ENCRYPTION_SECRET=${ENCRYPTION_SECRET}
-      # AWS/FLOCI credentials for local development
-      - AWS_ENDPOINT_URL=http://host.docker.internal:4566
     volumes:
       # Mount source code for hot-reload in dev mode
       - ./src:/app/src:ro
       # Exclude node_modules from volume (use container's version)
       - /app/node_modules
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 10s
-

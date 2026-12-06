@@ -9,8 +9,6 @@
     "test": "jest --coverage"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1156.0",
-    "@aws-sdk/lib-dynamodb": "^3.1156.0",
     "@azure/storage-blob": "^12.34.0",
     "@supabase/supabase-js": "^2.38.4",
     "bcryptjs": "^2.4.3",

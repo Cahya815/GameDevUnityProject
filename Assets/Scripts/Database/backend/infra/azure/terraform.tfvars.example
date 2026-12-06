@@ -1,0 +1,34 @@
+# Salin file ini menjadi "terraform.tfvars" sebelum menjalankan terraform apply.
+# File "terraform.tfvars" sudah masuk .gitignore agar secret tidak ikut ter-commit ke GitHub.
+
+location            = "East US"
+resource_group_name = "rg-gamepemadam-cloud"
+vm_count            = 2
+vm_size             = "Standard_B1s"
+
+# Cek IP publik laptopmu via "curl.exe -s ifconfig.me" lalu isi "<IP>/32" (atau "*" sementara saat demo)
+admin_ssh_cidr = "*"
+
+# Tempel isi ~/.ssh/id_ed25519.pub atau id_rsa.pub
+ssh_public_key = "ssh-ed25519 AAAA... ganti_dengan_public_key_kamu"
+
+# Wariskan Azure Blob Storage yang sudah ada (gamestorage1) tanpa bentrok nama global
+create_storage_account = false
+storage_account_name   = "gamestorage1"
+avatar_container_name  = "avatars"
+
+# Aktifkan CDN Front Door sesuai arsitektur lengkap (set false jika hanya ingin tes VM)
+enable_frontdoor_cdn = true
+
+# Repo & Branch GitHub tempat deploy otomatis ke VM-1 & VM-2
+git_repo_url           = "https://github.com/Cahya815/GameDevUnityProject.git"
+git_branch             = "cloud/azure-ha-demo"
+app_subdir             = "Assets/Scripts/Database/backend"
+force_connection_close = true
+
+# Isi dari file Database/backend/.env lokal milikmu
+supabase_url                    = "https://asxsyvbnuxmhacxbqazb.supabase.co"
+supabase_service_role_key       = "isi_service_role_key_dari_env_kamu"
+azure_storage_connection_string = "isi_connection_string_gamestorage1_dari_env_kamu"
+jwt_secret                      = "isi_jwt_secret_dari_env_kamu"
+encryption_secret               = "isi_encryption_secret_dari_env_kamu"
