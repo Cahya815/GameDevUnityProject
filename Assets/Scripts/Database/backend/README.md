@@ -47,8 +47,10 @@ backend/
 │   │   │   ├── variables.tf
 │   │   │   ├── outputs.tf
 │   │   │   └── terraform.tfvars.example
-│   │   └── nginx-demo/
-│   │       └── default.conf         # Nginx L7 round-robin untuk simulasi HA lokal
+│   │   ├── nginx-demo/
+│   │   │   └── default.conf         # Nginx L7 round-robin untuk simulasi HA lokal
+│   │   └── scripts/
+│   │       └── deploy-vm.sh         # Skrip Bash standalone sparse-clone branch + Docker deploy di VM
 │   ├── Dockerfile
 │   ├── docker-compose.yml           # Container dev tunggal (port 3000)
 │   ├── docker-compose.ha.yml        # Simulasi multi-VM lokal: Nginx LB (:8080) -> VM-1 & VM-2

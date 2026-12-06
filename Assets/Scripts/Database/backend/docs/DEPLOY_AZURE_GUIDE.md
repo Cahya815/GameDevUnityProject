@@ -1,234 +1,181 @@
-# 🚀 Panduan Lengkap Deploy & Demo Multi-VM Azure (`cloud/azure-ha-demo`)
+# 🚀 Panduan Deploy & Demo Multi-VM Azure via Bash / Azure Cloud Shell
 
-Panduan langkah demi langkah untuk **menjalankan arsitektur lengkap** sistem **Fire Crew / Game Pemadam** di Microsoft Azure:
-- **Azure Virtual Network (`vnet-gamepemadam`) & NSG (`nsg-gamepemadam`)**
-- **Azure Standard Load Balancer (`lb-gamepemadam`)** dengan **Health Probe `/health`**, **Outbound SNAT**, dan **SSH NAT (`2201` & `2202`)**
-- **2x Azure Linux VM (`vm-game-1` & `vm-game-2`, Ubuntu 24.04 + Docker)** yang otomatis menjalankan **Web Portal + Backend API**
-- **Azure Blob Storage (`gamestorage1` / `avatars`)** yang diwarisi langsung tanpa konflik nama global
-- **Azure Front Door CDN (`afd-gamepemadam`)** (opsional via toggle Terraform)
-- **Supabase PostgreSQL** untuk akun (`users`) & skor (`game_logs`)
-- **Monitor Live Node (`VM-1` / `VM-2`) & Demo Failover** langsung di Dashboard Web
+Panduan **Bash** murni untuk **Azure Cloud Shell (`shell.azure.com`)** / Linux / WSL / Git Bash:
+- **Tidak perlu merge ke `main`!** VM maupun Cloud Shell langsung men-clone branch `cloud/azure-ha-demo` dan **hanya mengambil folder `Assets/Scripts/Database/backend`** (tanpa mengunduh aset Unity 3D lain).
+- Sudah tersedia skrip standalone [`infra/scripts/deploy-vm.sh`](../infra/scripts/deploy-vm.sh) bila ingin menjalankan/update Docker container secara manual di VM, selain auto-deploy bawaan Terraform.
 
 ---
 
-## 📋 Prasyarat Sebelum Mulai
+## Tahap 1 — Commit & Push Branch `cloud/azure-ha-demo` dari Laptop
 
-Pastikan tool berikut terpasang di Windows:
-1. **Git** (`git --version`)
-2. **Terraform >= 1.9** (terpasang: jalankan `terraform -version`)
-3. **Docker Desktop** (opsional, untuk tes simulasi multi-VM gratis di laptop sebelum ke Azure)
-4. **Azure CLI (`az`)** — belum terpasang di mesin ini? Pasang lewat **PowerShell (Admin/User)** lalu buka terminal baru:
-   ```powershell
-   winget install -e --id Microsoft.AzureCLI
-   ```
+> [!IMPORTANT]
+> Perubahan branch `cloud/azure-ha-demo` dibuat di laptop kamu. **Push dulu ke GitHub** sebelum di-clone oleh Azure Cloud Shell dan VM Azure (`vm-game-1` & `vm-game-2`).
 
----
+Jalankan di **Git Bash** pada laptop kamu:
 
-## Tahap 1 — Uji Simulasi Multi-VM Lokal Gratis (Opsional, Sebelum Azure)
-
-Sebelum menyentuh Azure, kamu bisa langsung mencoba UI baru **Monitor Node Load Balancer (`VM-1` & `VM-2`)** dan skenario **tutup VM-1 -> pindah ke VM-2** di laptop menggunakan Docker Desktop:
-
-```powershell
-cd "d:\AREAS\3D\game\GamePemadam\Isometric\My project\Assets\Scripts\Database\backend"
-docker compose -f docker-compose.ha.yml up --build
-```
-
-1. Buka `http://localhost:8080/` di browser.
-2. Perhatikan badge **`Node: VM-1`** / **`Node: VM-2`** di pojok kanan atas dan panel **Monitor Node Load Balancer (Live Trace)** di bagian bawah.
-3. Klik **`⚡ Uji Distribusi (6x Request)`** atau lakukan Login/Register 2 kali -> Nginx L7 lokal membagi request bergantian `VM-1` dan `VM-2`.
-4. **Simulasi tutup VM 1:**
-   ```powershell
-   docker stop game-vm-1
-   ```
-   Lalu login lagi atau klik **Uji Distribusi** -> semua request langsung otomatis ditangani **`VM-2`**.
-5. Selesai tes lokal, matikan semua kontainer simulasi:
-   ```powershell
-   docker compose -f docker-compose.ha.yml down
-   ```
-
----
-
-## Tahap 2 — Commit & Push Branch Baru ke GitHub
-
-VM Azure (`vm-game-1` dan `vm-game-2`) akan men-clone source code dari GitHub branch **`cloud/azure-ha-demo`**.
-
-> [!CAUTION]
-> File `Assets/Scripts/Database/backend/.env` sebelumnya sudah pernah ter-track di branch `main`. **Jangan ubah atau tambahkan secret baru ke commit**, dan pastikan `terraform.tfvars` (yang sudah masuk `.gitignore`) tidak pernah di-stage/commit ke GitHub.
-
-Jalankan dari root repo (`d:\AREAS\3D\game\GamePemadam\Isometric\My project`):
-
-```powershell
-cd "d:\AREAS\3D\game\GamePemadam\Isometric\My project"
+```bash
+cd "/d/AREAS/3D/game/GamePemadam/Isometric/My project"
 git status
 git add .
-git commit -m "feat(cloud): add multi-VM node monitor, HA simulation, and automated Azure Terraform deployment"
+git commit -m "feat(cloud): add multi-VM node monitor, HA simulation, and Azure Terraform setup"
 git push -u origin cloud/azure-ha-demo
 ```
 
+> [!CAUTION]
+> File `Assets/Scripts/Database/backend/.env` sebelumnya sudah pernah ter-track di branch `main`. Jangan tambah atau commit file `terraform.tfvars` ke GitHub (sudah masuk `.gitignore`).
+
 ---
 
-## Tahap 3 — Login Azure CLI, Daftarkan Provider, & Buat SSH Key
+## Tahap 2 — Clone HANYA Folder Backend di Azure Cloud Shell (`~`)
 
-Buka PowerShell baru:
+Pindah ke **Azure Cloud Shell (`irvan [ ~ ]$`)**. Karena Cloud Shell berada di server Linux Azure (bukan disk `D:\` laptop), clone **hanya branch `cloud/azure-ha-demo`** dan **hanya folder `Assets/Scripts/Database/backend`**:
 
-```powershell
-# 1. Login ke akun Azure (pilih akun Azure for Students kamu)
-az login
+```bash
+rm -rf ~/backend-repo
+git clone --depth 1 --single-branch --branch cloud/azure-ha-demo --filter=blob:none --sparse \
+  https://github.com/Cahya815/GameDevUnityProject.git ~/backend-repo
+git -C ~/backend-repo sparse-checkout set --cone Assets/Scripts/Database/backend
 
-# 2. Pastikan subscription aktif
+cd ~/backend-repo/Assets/Scripts/Database/backend/infra/azure
+```
+
+Cek cepat: Cloud Shell sudah punya `az` (auto-login) dan `terraform`:
+
+```bash
 az account show --query "{name:name, id:id, state:state}" -o table
+terraform -version
+```
 
-# 3. Daftarkan resource provider yang dipakai Terraform (aman dijalankan ulang)
+Daftarkan resource provider Azure jika subscription belum pernah memakainya:
+
+```bash
 az provider register --namespace Microsoft.Compute
 az provider register --namespace Microsoft.Network
 az provider register --namespace Microsoft.Storage
 az provider register --namespace Microsoft.Cdn
 ```
 
-*(Tunggu ~30 detik sampai status provider terdaftar, bisa dicek dengan `az provider show -n Microsoft.Cdn --query registrationState -o tsv` -> hasil `Registered`.)*
+---
 
-Buat sepasang **SSH key** khusus akses `vm-game-1` dan `vm-game-2` (jika belum punya):
+## Tahap 3 — Siapkan `terraform.tfvars` di Azure Cloud Shell
 
-```powershell
-ssh-keygen -t ed25519 -f "$HOME\.ssh\azure_game_key" -N '""'
-Get-Content "$HOME\.ssh\azure_game_key.pub"
+```bash
+cd ~/backend-repo/Assets/Scripts/Database/backend/infra/azure
+cp terraform.tfvars.example terraform.tfvars
 ```
 
-Salin seluruh output baris `ssh-ed25519 AAAA...` untuk tahap berikutnya.
+Jika tadi kamu sudah membuat SSH key di Cloud Shell (`~/.ssh/azure_game_key.pub`), tampilkan ulang untuk disalin:
 
-Cek IP publik internet laptopmu saat ini (opsional, untuk mengunci akses SSH port 22 di NSG):
-
-```powershell
-curl.exe -s ifconfig.me
+```bash
+cat ~/.ssh/azure_game_key.pub
 ```
+
+Edit `terraform.tfvars` dengan `nano terraform.tfvars`:
+1. **`ssh_public_key`**: Tempel baris `ssh-ed25519 AAAA...` dari `cat ~/.ssh/azure_game_key.pub`.
+2. **`admin_ssh_cidr`**: Disarankan isi `"*"` sementara saat demo (IP Azure Cloud Shell seperti `135.171.36.90` bisa berubah tiap sesi baru, dan `"*"` memudahkan SSH baik dari Cloud Shell maupun laptop).
+3. **`create_storage_account = false`** & **`storage_account_name = "gamestorage1"`**: Mewarisi Storage Account `gamestorage1` yang sudah ada tanpa bentrok nama global dan **aman saat `terraform destroy`**.
+4. **`enable_frontdoor_cdn = true`**: Mengaktifkan Azure Front Door CDN (ubah ke `false` bila hanya ingin menguji VM + Load Balancer).
+5. **Isi variabel secret** (`supabase_url`, `supabase_service_role_key`, `azure_storage_connection_string`, `jwt_secret`, `encryption_secret`) dari `.env` milikmu.
 
 ---
 
-## Tahap 4 — Siapkan Konfigurasi `terraform.tfvars`
+## Tahap 4 — Terbangkan Infrastruktur di Azure (`terraform apply`)
 
-Masuk ke folder Terraform Azure:
+Masih di `~/backend-repo/Assets/Scripts/Database/backend/infra/azure`:
 
-```powershell
-cd "d:\AREAS\3D\game\GamePemadam\Isometric\My project\Assets\Scripts\Database\backend\infra\azure"
-Copy-Item terraform.tfvars.example terraform.tfvars
-```
-
-Buka **`terraform.tfvars`** dan isi variabel berikut:
-1. **`ssh_public_key`**: Tempel isi `azure_game_key.pub`.
-2. **`admin_ssh_cidr`**: Isi `"<IP_LAPTOP_KAMU>/32"` (atau `"*"` sementara saat demo agar tidak gagal SSH jika IP hotspot sering berubah).
-3. **`create_storage_account = false`** & **`storage_account_name = "gamestorage1"`**:
-   - Pengaturan ini **mewarisi `gamestorage1` yang sudah ada** tanpa error bentrok nama global dan **tidak akan menghapus foto avatar lama** saat nanti `terraform destroy`.
-4. **`enable_frontdoor_cdn = true`**:
-   - Biarkan `true` untuk arsitektur lengkap dengan Azure Front Door CDN (atau ubah ke `false` jika ingin deploy cepat VM + Load Balancer saja).
-5. **Isi secret dari `Database/backend/.env` lokal kamu:**
-   - `supabase_url`
-   - `supabase_service_role_key`
-   - `azure_storage_connection_string` *(connection string `gamestorage1`)*
-   - `jwt_secret`
-   - `encryption_secret`
-
----
-
-## Tahap 5 — Terbangkan Infrastruktur di Azure (`terraform apply`)
-
-Masih di folder `infra/azure`:
-
-```powershell
-# 1. Unduh provider azurerm (~> 4.0)
+```bash
 terraform init
-
-# 2. Validasi dan lihat daftar resource yang akan dibuat
 terraform validate
 terraform plan
-
-# 3. Buat seluruh infrastruktur di Azure
 terraform apply
 ```
 
-Ketik `yes` saat diminta konfirmasi. Proses pembuatan Azure Load Balancer, 2 VM, dan Front Door memakan waktu **±3–5 menit**.
+Ketik `yes` saat diminta konfirmasi (proses pembuatan Load Balancer, VNet/NSG, 2x VM, dan Front Door memakan waktu ±3–5 menit).
 
-Setelah `terraform apply` selesai, tampilkan alamat IP & perintah SSH:
+Ambil IP publik Load Balancer:
 
-```powershell
+```bash
 terraform output
+LB_IP=$(terraform output -raw load_balancer_public_ip)
+echo "Portal URL: http://$LB_IP"
 ```
 
 > [!NOTE]
-> Saat VM pertama kali menyala (`cloud-init`), masing-masing VM otomatis membuat 2 GB swap, meng-install Docker, men-clone repo branch `cloud/azure-ha-demo`, mem-build image Docker, lalu menjalankan container `portal-app` dengan label **`VM-1`** pada `vm-game-1` dan **`VM-2`** pada `vm-game-2`. Proses build di dalam VM membutuhkan waktu **±2–4 menit tambahan** setelah `terraform apply` selesai.
+> Saat VM pertama kali menyala (`cloud-init`), masing-masing VM otomatis membuat 2 GB swap, memasang Docker, men-clone hanya `Assets/Scripts/Database/backend` dari branch `cloud/azure-ha-demo`, build image Docker, lalu menjalankan `portal-app` sebagai **`VM-1`** dan **`VM-2`**. Tunggu ±2–4 menit setelah `terraform apply` selesai.
 
-Untuk memantau progres build di dalam masing-masing VM lewat SSH NAT Rule:
+Pantau log & status container di tiap VM dari Cloud Shell:
 
-```powershell
-# Cek VM 1 (ganti <LB_IP> dengan load_balancer_public_ip)
-ssh -i "$HOME\.ssh\azure_game_key" -p 2201 azureuser@<LB_IP> "sudo tail -n 30 /var/log/deploy-portal.log; sudo docker ps"
-
-# Cek VM 2
-ssh -i "$HOME\.ssh\azure_game_key" -p 2202 azureuser@<LB_IP> "sudo tail -n 30 /var/log/deploy-portal.log; sudo docker ps"
+```bash
+ssh -i ~/.ssh/azure_game_key -p 2201 azureuser@"$LB_IP" "sudo tail -n 30 /var/log/deploy-portal.log; sudo docker ps"
+ssh -i ~/.ssh/azure_game_key -p 2202 azureuser@"$LB_IP" "sudo tail -n 30 /var/log/deploy-portal.log; sudo docker ps"
 ```
 
-Jika keduanya sudah menunjukkan container `portal-app` status `Up`, cek lewat PowerShell:
+Jika keduanya `Up`, uji lewat Bash:
 
-```powershell
-curl.exe -i http://<LB_IP>/health
+```bash
+curl -i "http://$LB_IP/health"
 ```
-
-Perhatikan header HTTP `X-Handled-By: VM-1` atau `VM-2` pada responsnya!
 
 ---
 
-## Tahap 6 — Demo Multi-VM & Failover (`Tutup VM-1 -> Pindah ke VM-2`)
+## Tahap 5 — Demo Multi-VM & Failover (`Tutup VM-1 -> Pindah ke VM-2`)
 
 ### A. Pembuktian Kedua VM Beroperasi
-1. Buka `http://<LB_IP>/` di browser.
-2. Perhatikan di pojok kanan atas muncul badge **`Node: VM-1`** atau **`Node: VM-2`**.
-3. Di bagian bawah portal, lihat panel **Monitor Node Load Balancer (Live Trace)**.
-4. Karena backend dikonfigurasi `FORCE_CONNECTION_CLOSE=true`, tiap request membuka port koneksi TCP baru agar 5-tuple hash Azure Load Balancer dapat membagi request.
-5. Lakukan **Login / Register 2x**, lalu tekan tombol **`⚡ Uji Distribusi (6x Request)`** (bisa juga buka browser kedua / Incognito agar port & sesi baru bervariasi) -> di **Statistik Distribusi per Node** akan terlihat request mendarat di **`VM-1`** dan **`VM-2`**.
+1. Buka `http://<LB_IP>/` di browser laptopmu.
+2. Di pojok kanan atas terlihat badge **`Node: VM-1`** atau **`Node: VM-2`**, dan di bawah terdapat panel **Monitor Node Load Balancer (Live Trace)**.
+3. Login / Register 2x lalu klik **`⚡ Uji Distribusi (6x Request)`**, atau uji lewat Cloud Shell Bash:
+   ```bash
+   for i in {1..8}; do curl -sI "http://$LB_IP/health" | grep -i x-handled-by; done
+   ```
 
 ### B. Pembuktian Failover ("Tutup VM 1 -> Pindah ke VM Lainnya")
-1. **Matikan `VM-1`** dengan salah satu cara ini:
-   - **Cara Cepat (SSH ke container VM-1 via port `2201`):**
-     ```powershell
-     ssh -i "$HOME\.ssh\azure_game_key" -p 2201 azureuser@<LB_IP> "sudo docker stop portal-app"
-     ```
-   - **Cara Azure Portal:** Buka [portal.azure.com](https://portal.azure.com) ➡️ **Virtual machines** ➡️ pilih **`vm-game-1`** ➡️ klik **Stop**.
-2. Tunggu **±10–15 detik** (Azure Load Balancer Health Probe memeriksa `/health` setiap 5 detik × 2 kegagalan).
-3. Kembali ke browser `http://<LB_IP>/`:
-   - Lakukan **Login**, upload avatar / ubah nickname, atau klik **`⚡ Uji Distribusi (6x Request)`**.
-   - **Hasil:** Aplikasi tetap online 100%, dan seluruh log di Dashboard otomatis menunjukkan **`→ VM-2`**!
-4. **Nyalakan kembali `VM-1`** setelah demo selesai:
-   ```powershell
-   ssh -i "$HOME\.ssh\azure_game_key" -p 2201 azureuser@<LB_IP> "sudo docker start portal-app"
+1. **Matikan `VM-1`** dari Cloud Shell (atau klik **Stop** di Azure Portal pada `vm-game-1`):
+   ```bash
+   ssh -i ~/.ssh/azure_game_key -p 2201 azureuser@"$LB_IP" "sudo docker stop portal-app"
    ```
-   *(Atau klik **Start** pada `vm-game-1` di Azure Portal.)*
+2. Tunggu **±10–15 detik** (health probe `/health` berjalan tiap 5 detik × 2), lalu uji ulang:
+   ```bash
+   for i in {1..4}; do curl -sI "http://$LB_IP/health" | grep -i x-handled-by; done
+   ```
+   Semua request (termasuk Login/Profil/Upload di Dashboard Web) otomatis 100% dilayani **`VM-2`**.
+3. **Nyalakan kembali `VM-1`:**
+   ```bash
+   ssh -i ~/.ssh/azure_game_key -p 2201 azureuser@"$LB_IP" "sudo docker start portal-app"
+   ```
 
 ---
 
-## Tahap 7 — Uji Koneksi dari Unity 3D Game Client
+## Tahap 6 — Skrip Clone & Deploy Manual (`infra/scripts/deploy-vm.sh`)
 
-1. Buka project Unity, pilih GameObject yang memiliki komponen `EC2Client` ([EC2Client.cs](file:///d:/AREAS/3D/game/GamePemadam/Isometric/My%20project/Assets/Scripts/Database/EC2Client.cs)).
-2. Di Inspector, ubah field **`apiBaseUrl`** dari `http://localhost:3000` menjadi:
-   ```text
-   http://<LB_IP>
-   ```
-   *(Tanpa slash `/` di akhir.)*
-3. Jalankan **Play Mode** di Unity:
-   - Lakukan **Register / Login** dengan akun yang sama seperti di Web Portal.
-   - Mainkan simulasi pemadaman -> skor misi dikirim ke `POST /v1/saves` dan Leaderboard diambil dari `GET /v1/leaderboard/top` melalui Azure Load Balancer.
+Jika sewaktu-waktu kamu push update ke branch `cloud/azure-ha-demo` (atau membuat VM manual di Azure Portal tanpa Terraform), skrip [`infra/scripts/deploy-vm.sh`](../infra/scripts/deploy-vm.sh) sudah disiapkan untuk meng-clone **hanya folder backend dari branch tersebut**, build Docker, dan menjalankan `portal-app`:
+
+```bash
+# Dari repo hasil sparse-clone di dalam VM-1 / VM-2:
+sudo SERVER_INSTANCE=VM-1 bash /opt/repo/Assets/Scripts/Database/backend/infra/scripts/deploy-vm.sh
+sudo SERVER_INSTANCE=VM-2 bash /opt/repo/Assets/Scripts/Database/backend/infra/scripts/deploy-vm.sh
+```
+
+Atau jika menggunakan VM hasil Terraform, cukup jalankan:
+
+```bash
+ssh -i ~/.ssh/azure_game_key -p 2201 azureuser@"$LB_IP" "sudo /usr/local/bin/deploy-portal.sh"
+ssh -i ~/.ssh/azure_game_key -p 2202 azureuser@"$LB_IP" "sudo /usr/local/bin/deploy-portal.sh"
+```
 
 ---
 
-## Tahap 8 — Update Kode ke VM & Bersihkan Resource (`terraform destroy`)
+## Tahap 7 — Uji dari Unity 3D & Simulasi Lokal + Teardown
 
-* **Jika ada perubahan kode di GitHub branch `cloud/azure-ha-demo`:** tidak perlu buat ulang VM! Cukup jalankan di masing-masing VM:
-  ```powershell
-  ssh -i "$HOME\.ssh\azure_game_key" -p 2201 azureuser@<LB_IP> "sudo /usr/local/bin/deploy-portal.sh"
-  ssh -i "$HOME\.ssh\azure_game_key" -p 2202 azureuser@<LB_IP> "sudo /usr/local/bin/deploy-portal.sh"
+* **Unity 3D ([EC2Client.cs](file:///d:/AREAS/3D/game/GamePemadam/Isometric/My%20project/Assets/Scripts/Database/EC2Client.cs)):** Ubah `apiBaseUrl` ke `http://<LB_IP>`, lalu tes Register/Login dan Save Skor.
+* **Simulasi Docker Lokal Gratis (di laptop):**
+  ```bash
+  cd "/d/AREAS/3D/game/GamePemadam/Isometric/My project/Assets/Scripts/Database/backend"
+  docker compose -f docker-compose.ha.yml up --build
+  # Buka http://localhost:8080/ | Uji stop: docker stop game-vm-1
   ```
-
-* **Jika demo / presentasi sudah selesai (`Teardown`):**
-  ```powershell
-  cd "d:\AREAS\3D\game\GamePemadam\Isometric\My project\Assets\Scripts\Database\backend\infra\azure"
+* **Hapus seluruh resource demo di Azure Cloud Shell (`Teardown`):**
+  ```bash
+  cd ~/backend-repo/Assets/Scripts/Database/backend/infra/azure
   terraform destroy
   ```
-  Ketik `yes`. Seluruh VM, Disk, Public IP, Load Balancer, VNet, dan Front Door di `rg-gamepemadam-cloud` akan dihapus bersih, sementara **Supabase Cloud** dan **Azure Blob Storage `gamestorage1` lama tetap aman**.
+  `gamestorage1` lama dan Supabase Cloud tetap aman tidak ikut terhapus.

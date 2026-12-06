@@ -6,7 +6,7 @@ resource_group_name = "rg-gamepemadam-cloud"
 vm_count            = 2
 vm_size             = "Standard_B1s"
 
-# Cek IP publik laptopmu via "curl.exe -s ifconfig.me" lalu isi "<IP>/32" (atau "*" sementara saat demo)
+# Cek IP publik laptopmu via "curl -s ifconfig.me" lalu isi "<IP>/32" (atau "*" sementara saat demo)
 admin_ssh_cidr = "*"
 
 # Tempel isi ~/.ssh/id_ed25519.pub atau id_rsa.pub
