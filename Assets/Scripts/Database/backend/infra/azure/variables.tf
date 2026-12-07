@@ -64,9 +64,9 @@ variable "avatar_container_name" {
 }
 
 variable "enable_frontdoor_cdn" {
-  description = "Aktifkan Azure Front Door CDN (set false sementara jika ingin skip CDN saat uji VM)"
+  description = "Aktifkan Azure Front Door CDN (akun Azure for Students/Free Trial memblokir Front Door; default false)"
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "git_repo_url" {

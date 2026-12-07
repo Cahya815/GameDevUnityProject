@@ -1,7 +1,7 @@
 # Salin file ini menjadi "terraform.tfvars" sebelum menjalankan terraform apply.
 # File "terraform.tfvars" sudah masuk .gitignore agar secret tidak ikut ter-commit ke GitHub.
 
-location            = "East US"
+location            = "East Asia"
 resource_group_name = "rg-gamepemadam-cloud"
 vm_count            = 2
 vm_size             = "Standard_B1s"
@@ -17,8 +17,8 @@ create_storage_account = false
 storage_account_name   = "gamestorage1"
 avatar_container_name  = "avatars"
 
-# Aktifkan CDN Front Door sesuai arsitektur lengkap (set false jika hanya ingin tes VM)
-enable_frontdoor_cdn = true
+# Azure for Students/Free Trial tidak mengizinkan Azure Front Door (400 BadRequest), jadi biarkan false
+enable_frontdoor_cdn = false
 
 # Repo & Branch GitHub tempat deploy otomatis ke VM-1 & VM-2
 git_repo_url           = "https://github.com/Cahya815/GameDevUnityProject.git"

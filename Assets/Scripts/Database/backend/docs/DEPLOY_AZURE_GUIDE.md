@@ -74,8 +74,9 @@ Edit `terraform.tfvars` dengan `nano terraform.tfvars`:
 1. **`ssh_public_key`**: Tempel baris `ssh-ed25519 AAAA...` dari `cat ~/.ssh/azure_game_key.pub`.
 2. **`admin_ssh_cidr`**: Disarankan isi `"*"` sementara saat demo (IP Azure Cloud Shell seperti `135.171.36.90` bisa berubah tiap sesi baru, dan `"*"` memudahkan SSH baik dari Cloud Shell maupun laptop).
 3. **`create_storage_account = false`** & **`storage_account_name = "gamestorage1"`**: Mewarisi Storage Account `gamestorage1` yang sudah ada tanpa bentrok nama global dan **aman saat `terraform destroy`**.
-4. **`enable_frontdoor_cdn = true`**: Mengaktifkan Azure Front Door CDN (ubah ke `false` bila hanya ingin menguji VM + Load Balancer).
-5. **Isi variabel secret** (`supabase_url`, `supabase_service_role_key`, `azure_storage_connection_string`, `jwt_secret`, `encryption_secret`) dari `.env` milikmu.
+4. **`enable_frontdoor_cdn = false`**: Akun **Azure for Students / Free Trial** memblokir resource Azure Front Door (`400 BadRequest`), jadi biarkan `false` agar avatar langsung dilayani lewat Azure Blob HTTPS (`gamestorage1.blob.core.windows.net`).
+5. **`location` & `vm_size`**: Jika `Standard_B1s` terkena `SkuNotAvailable` di `Indonesia Central`, cek SKU yang lolos via `az vm list-skus` atau gunakan `"East Asia"` (`location = "East Asia"`).
+6. **Isi variabel secret** (`supabase_url`, `supabase_service_role_key`, `azure_storage_connection_string`, `jwt_secret`, `encryption_secret`) dari `.env` milikmu.
 
 ---
 

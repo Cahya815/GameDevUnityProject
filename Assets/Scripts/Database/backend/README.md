@@ -50,6 +50,7 @@ backend/
 │   │   ├── nginx-demo/
 │   │   │   └── default.conf         # Nginx L7 round-robin untuk simulasi HA lokal
 │   │   └── scripts/
+│   │       ├── azure-local.sh       # Runner 1-perintah dari Git Bash laptop (up/status/stop-vm1/start-vm1/down)
 │   │       └── deploy-vm.sh         # Skrip Bash standalone sparse-clone branch + Docker deploy di VM
 │   ├── Dockerfile
 │   ├── docker-compose.yml           # Container dev tunggal (port 3000)
@@ -118,7 +119,8 @@ Buka `http://localhost:8080/` untuk melihat badge `Node: VM-1 / VM-2` dan panel 
 ---
 
 ## 📖 Dokumentasi Terkait
-- Panduan Deploy & Demo Multi-VM Azure: [DEPLOY_AZURE_GUIDE.md](docs/DEPLOY_AZURE_GUIDE.md)
+- Panduan 1-Perintah dari Git Bash Laptop: [DEPLOY_LAPTOP_BASH.md](docs/DEPLOY_LAPTOP_BASH.md)
+- Panduan Deploy via Azure Cloud Shell: [DEPLOY_AZURE_GUIDE.md](docs/DEPLOY_AZURE_GUIDE.md)
 - Arsitektur & Alur Sistem: [OBJECT_STORAGE_AND_CLOUD_ARCHITECTURE.md](docs/OBJECT_STORAGE_AND_CLOUD_ARCHITECTURE.md)
 - Panduan Hemat Saldo & Teardown Azure: [TEARDOWN_GUIDE.md](docs/TEARDOWN_GUIDE.md)
 - Panduan Docker Detail: [DOCKER.md](DOCKER.md)
